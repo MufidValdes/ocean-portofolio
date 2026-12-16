@@ -1,0 +1,144 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny all access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core identity & validation helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'mufidbac@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'message', 'isRead']) &&
+             data.keys().hasOnly(['name', 'email', 'message', 'isRead', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.email is string && data.email.size() > 0 && data.email.size() <= 120 &&
+             data.message is string && data.message.size() > 0 && data.message.size() <= 3000 &&
+             data.isRead is bool;
+    }
+
+    function isValidTechnology(data) {
+      return data.keys().hasAll(['name', 'category', 'level', 'isPublished']) &&
+             data.keys().hasOnly(['name', 'category', 'level', 'summary', 'order', 'isPublished', 'createdAt', 'updatedAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+             data.category is string && data.category.size() > 0 && data.category.size() <= 60 &&
+             data.level in ['Core', 'Advanced', 'Proficient'] &&
+             (!('summary' in data) || (data.summary is string && data.summary.size() <= 300)) &&
+             data.isPublished is bool;
+    }
+
+    function isValidEducation(data) {
+      return data.keys().hasAll(['institution', 'degree', 'startYear', 'endYear', 'isPublished']) &&
+             data.keys().hasOnly(['institution', 'degree', 'fieldOfStudy', 'startYear', 'endYear', 'location', 'highlights', 'order', 'isPublished', 'createdAt', 'updatedAt']) &&
+             data.institution is string && data.institution.size() > 0 && data.institution.size() <= 140 &&
+             data.degree is string && data.degree.size() > 0 && data.degree.size() <= 140 &&
+             (!('fieldOfStudy' in data) || (data.fieldOfStudy is string && data.fieldOfStudy.size() <= 140)) &&
+             data.startYear is string && data.startYear.size() > 0 && data.startYear.size() <= 16 &&
+             data.endYear is string && data.endYear.size() > 0 && data.endYear.size() <= 24 &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 100)) &&
+             (!('highlights' in data) || (data.highlights is string && data.highlights.size() <= 1200)) &&
+             data.isPublished is bool;
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll(['title', 'issuer', 'issueDate', 'isPublished']) &&
+             data.keys().hasOnly(['title', 'issuer', 'issueDate', 'credentialId', 'credentialUrl', 'category', 'order', 'isPublished', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 160 &&
+             data.issuer is string && data.issuer.size() > 0 && data.issuer.size() <= 120 &&
+             data.issueDate is string && data.issueDate.size() > 0 && data.issueDate.size() <= 40 &&
+             (!('credentialId' in data) || (data.credentialId is string && data.credentialId.size() <= 100)) &&
+             (!('credentialUrl' in data) || (data.credentialUrl is string && data.credentialUrl.size() <= 1000)) &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+             data.isPublished is bool;
+    }
+
+    // Health check test connection
+    match /test/{docId} {
+      allow get: if true;
+    }
+
+    // Settings collection (appearance, branding, language, theme, viewMode, oceanTime)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // About profile document
+    match /about/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Technologies stack
+    match /technologies/{techId} {
+      allow get: if isValidId(techId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(techId) && isValidTechnology(incoming());
+      allow delete: if isAdmin() && isValidId(techId);
+    }
+
+    // Education timeline
+    match /education/{eduId} {
+      allow get: if isValidId(eduId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(eduId) && isValidEducation(incoming());
+      allow delete: if isAdmin() && isValidId(eduId);
+    }
+
+    // Certificates & credentials
+    match /certificates/{certId} {
+      allow get: if isValidId(certId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(certId) && isValidCertificate(incoming());
+      allow delete: if isAdmin() && isValidId(certId);
+    }
+
+    // Portfolio projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId);
+      allow list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(projectId);
+    }
+
+    // Journal articles
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId);
+      allow list: if true;
+      allow create, update, delete: if isAdmin() && isValidId(articleId);
+    }
+
+    // Messages / inquiries from Signal Island & Classic Contact form
+    match /messages/{messageId} {
+      allow create: if isValidId(messageId) && isValidMessage(incoming()) && incoming().isRead == false;
+      allow get, update, delete: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+    }
+
+    // Admins registry
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow write: if isAdmin() && isValidId(adminId);
+    }
+  }
+}
