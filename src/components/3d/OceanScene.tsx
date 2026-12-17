@@ -14,6 +14,13 @@ import {
   createProceduralIslandTerrain,
   createVolumetricGodRays,
 } from './IslandBuilder';
+import { createGoingMerry } from './GoingMerryBuilder';
+import { createSailingWaterFX, enhanceOceanSurfaceMaterial } from './WaterEffects';
+import {
+  createIslandWalkers,
+  ISLAND_WALKER_PRESETS,
+  IslandPopulation,
+} from './IslandCharacters';
 
 interface OceanSceneProps {
   oceanTime: 'day' | 'golden' | 'night';
@@ -74,6 +81,8 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
   const dockedIslandIdRef = useRef<IslandId | null>(null);
 
   // Atmosphere update trigger ref
+  const oceanTimeRef = useRef<'day' | 'golden' | 'night'>(oceanTime);
+  oceanTimeRef.current = oceanTime;
   const updateAtmosphereFnRef = useRef<((time: 'day' | 'golden' | 'night') => void) | null>(null);
 
   useEffect(() => {
@@ -229,132 +238,31 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
       color: 0x0d9488,
       roughness: 0.14,
       metalness: 0.08,
-      transmission: isSoftwareGl ? 0 : 0.38,
+      transmission: isSoftwareGl ? 0 : 0.35,
       transparent: true,
       opacity: 0.94,
       ior: 1.333,
       clearcoat: 1.0,
       clearcoatRoughness: 0.1,
     });
+    enhanceOceanSurfaceMaterial(oceanMaterial);
     const oceanMesh = new THREE.Mesh(oceanGeom, oceanMaterial);
     oceanMesh.receiveShadow = !isSoftwareGl;
     scene.add(oceanMesh);
 
     const originalPos = oceanGeom.attributes.position.clone();
 
-    // 7. Procedural Sailboat (Composite 6-part THREE.Group)
-    const boatGroup = new THREE.Group();
-
-    // Hull
-    const hullShape = new THREE.Shape();
-    hullShape.moveTo(0, 3.2);
-    hullShape.bezierCurveTo(1.3, 2.0, 1.4, -1.8, 1.1, -2.8);
-    hullShape.lineTo(-1.1, -2.8);
-    hullShape.bezierCurveTo(-1.4, -1.8, -1.3, 2.0, 0, 3.2);
-
-    const hullExtrude = new THREE.ExtrudeGeometry(hullShape, {
-      depth: 1.1,
-      bevelEnabled: true,
-      bevelSegments: 2,
-      steps: 1,
-      bevelSize: 0.2,
-      bevelThickness: 0.2,
-    });
-    hullExtrude.rotateX(Math.PI / 2);
-    hullExtrude.center();
-
-    const hullMat = new THREE.MeshStandardMaterial({
-      color: 0x78350f,
-      roughness: 0.6,
-      metalness: 0.05,
-    });
-    const hullMesh = new THREE.Mesh(hullExtrude, hullMat);
-    hullMesh.position.y = 0.55;
-    hullMesh.castShadow = !isSoftwareGl;
-    hullMesh.receiveShadow = !isSoftwareGl;
-    boatGroup.add(hullMesh);
-
-    // Deck
-    const deckGeom = new THREE.BoxGeometry(2.1, 0.15, 4.8);
-    const deckMat = new THREE.MeshStandardMaterial({
-      color: 0xd97706,
-      roughness: 0.5,
-      metalness: 0.02,
-    });
-    const deckMesh = new THREE.Mesh(deckGeom, deckMat);
-    deckMesh.position.set(0, 1.05, -0.2);
-    boatGroup.add(deckMesh);
-
-    // Mast
-    const mastGeom = new THREE.CylinderGeometry(0.08, 0.12, 6.4, 8);
-    const mastMat = new THREE.MeshStandardMaterial({
-      color: 0x451a03,
-      roughness: 0.7,
-    });
-    const mastMesh = new THREE.Mesh(mastGeom, mastMat);
-    mastMesh.position.set(0, 4.1, 0.3);
-    mastMesh.castShadow = !isSoftwareGl;
-    boatGroup.add(mastMesh);
-
-    // Main Sail
-    const sailGeom = new THREE.PlaneGeometry(2.6, 4.2, 6, 6);
-    const sailPos = sailGeom.attributes.position;
-    for (let i = 0; i < sailPos.count; i++) {
-      const y = sailPos.getY(i);
-      const x = sailPos.getX(i);
-      const billow = Math.sin((y + 2.1) / 4.2 * Math.PI) * 0.45;
-      sailPos.setZ(i, sailPos.getZ(i) + billow * (1 - (x + 1.3) / 2.6));
-    }
-    sailGeom.computeVertexNormals();
-
-    const sailMat = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      roughness: 0.9,
-      metalness: 0.0,
-      side: THREE.DoubleSide,
-    });
-    const sailMesh = new THREE.Mesh(sailGeom, sailMat);
-    sailMesh.position.set(1.2, 4.3, 0.2);
-    sailMesh.castShadow = !isSoftwareGl;
-    boatGroup.add(sailMesh);
-
-    // Jib
-    const jibGeom = new THREE.BufferGeometry();
-    const jibVertices = new Float32Array([
-      0, 1.2, 2.5,
-      0, 6.2, 0.3,
-      0, 1.5, 0.3,
-    ]);
-    jibGeom.setAttribute('position', new THREE.BufferAttribute(jibVertices, 3));
-    jibGeom.computeVertexNormals();
-    const jibMesh = new THREE.Mesh(jibGeom, sailMat);
-    boatGroup.add(jibMesh);
-
-    // Bowsprit Brass Lantern
-    const lanternGeom = new THREE.CylinderGeometry(0.12, 0.12, 0.3, 6);
-    const lanternMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      metalness: 0.9,
-      roughness: 0.2,
-      emissive: 0xfbbf24,
-      emissiveIntensity: 0.8,
-    });
-    const lanternMesh = new THREE.Mesh(lanternGeom, lanternMat);
-    lanternMesh.position.set(0, 1.25, 2.9);
-    boatGroup.add(lanternMesh);
-
-    const lanternLight = new THREE.PointLight(0xfef08a, 1.2, 12);
-    lanternLight.position.set(0, 1.4, 3.0);
-    boatGroup.add(lanternLight);
-
-    // Tiller
-    const tillerGeom = new THREE.BoxGeometry(0.1, 0.1, 1.2);
-    const tillerMesh = new THREE.Mesh(tillerGeom, mastMat);
-    tillerMesh.position.set(0, 1.3, -2.4);
-    boatGroup.add(tillerMesh);
-
+    // 7. Going Merry Vessel (Composite One Piece Caravel) & Sailing Water Effects
+    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+    const goingMerry = createGoingMerry(isSoftwareGl, maxAnisotropy);
+    const boatGroup = goingMerry.group;
     boatGroup.position.set(0, 0, 0);
     scene.add(boatGroup);
+
+    const waterFX = createSailingWaterFX(isSoftwareGl);
+    scene.add(waterFX.group);
+
+    const islandPopulations: IslandPopulation[] = [];
 
     // 8. Archipelago Islands with Simplex Noise Terrain & Wooden Piers
     const islandMeshes: Record<IslandId, THREE.Group> = {
@@ -439,6 +347,10 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
       palm3.position.set(-3.2, 1.8, 6.4);
       group.add(palm3);
 
+      islandPopulations.push(
+        createIslandWalkers(group, terrainGroup, ISLAND_WALKER_PRESETS.studio, isSoftwareGl)
+      );
+
       scene.add(group);
     }
 
@@ -519,6 +431,10 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
       const palm2 = createPalmTree(0.85, -0.2, isSoftwareGl);
       palm2.position.set(-5.8, 1.9, -4.5);
       group.add(palm2);
+
+      islandPopulations.push(
+        createIslandWalkers(group, terrainGroup, ISLAND_WALKER_PRESETS.gallery, isSoftwareGl)
+      );
 
       scene.add(group);
     }
@@ -601,6 +517,10 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
       const palm = createPalmTree(1.15, -0.3, isSoftwareGl);
       palm.position.set(5.2, 2.4, -4.2);
       group.add(palm);
+
+      islandPopulations.push(
+        createIslandWalkers(group, terrainGroup, ISLAND_WALKER_PRESETS.library, isSoftwareGl)
+      );
 
       scene.add(group);
     }
@@ -685,6 +605,10 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
       const palm2 = createPalmTree(0.95, -0.35, isSoftwareGl);
       palm2.position.set(5.2, 1.9, -3.8);
       group.add(palm2);
+
+      islandPopulations.push(
+        createIslandWalkers(group, terrainGroup, ISLAND_WALKER_PRESETS.signal, isSoftwareGl)
+      );
 
       scene.add(group);
     }
@@ -807,6 +731,9 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
         const scale = 1 + ((elapsed * 0.8 + idx * 0.5) % 2.5);
         ring.scale.set(scale, scale, scale);
       });
+      for (let p = 0; p < islandPopulations.length; p++) {
+        islandPopulations[p].update(delta, elapsed);
+      }
 
       // C. Sailboat Movement & Autopilot Steering
       const isNavigatingToTarget = Boolean(targetIslandRef.current);
@@ -977,10 +904,26 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
         Math.cos(boatGroup.position.z * waveFreq * 1.2 + elapsed * waveSpeed * 0.9) * 0.35;
       boatGroup.position.y = THREE.MathUtils.damp(boatGroup.position.y, boatWaveY, 4, delta);
 
-      const roll = -boatAngularSpeed * 0.22 + Math.sin(elapsed * 2.2) * 0.05;
-      const pitch = (boatSpeed / 10.5) * 0.08 + Math.cos(elapsed * 1.8) * 0.04;
+      const roll = -boatAngularSpeed * 0.22 + Math.sin(elapsed * 2.2) * 0.045;
+      const pitch = (boatSpeed / 10.5) * 0.075 + Math.cos(elapsed * 1.8) * 0.035;
       boatGroup.rotation.z = roll;
       boatGroup.rotation.x = pitch;
+
+      // Update Going Merry sails, rudder, pennant & lantern + Sailing Water FX
+      goingMerry.update(
+        elapsed,
+        boatSpeed,
+        boatAngularSpeed,
+        oceanTimeRef.current !== 'day'
+      );
+      waterFX.update(
+        delta,
+        elapsed,
+        boatGroup.position,
+        boatHeading,
+        boatSpeed,
+        boatAngularSpeed
+      );
 
       // Telemetry Callbacks (throttled)
       const currentKnots = Math.max(0, Math.round(boatSpeed * 1.2));
@@ -995,9 +938,9 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
         onCompassChangeRef.current(currentCompass);
       }
 
-      // Damped Chase Camera
-      const camDistance = 16.5;
-      const camHeight = 7.5;
+      // Damped Chase Camera (framed for Going Merry's tall masts & wake trail)
+      const camDistance = 19.5;
+      const camHeight = 8.4;
       _camPos.set(
         boatGroup.position.x - Math.sin(boatHeading) * camDistance,
         boatGroup.position.y + camHeight,
@@ -1005,7 +948,7 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
       );
 
       camera.position.lerp(_camPos, 0.06);
-      _targetPos.set(boatGroup.position.x, boatGroup.position.y + 1.8, boatGroup.position.z);
+      _targetPos.set(boatGroup.position.x, boatGroup.position.y + 2.4, boatGroup.position.z);
       camera.lookAt(_targetPos);
 
       // Render
@@ -1041,6 +984,9 @@ export const OceanScene: React.FC<OceanSceneProps> = ({
         cancelAnimationFrame(frameId);
       }
       renderer.dispose();
+      goingMerry.dispose();
+      waterFX.dispose();
+      islandPopulations.forEach((pop) => pop.dispose());
       oceanGeom.dispose();
       oceanMaterial.dispose();
     };
